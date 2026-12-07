@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>市场 · 资金监测与官方新闻</title>
+<meta name="description" content="市场资金监测看板、官方新闻聚合与宏观日历。">
+<style>
+  :root{
+    --bg:#f5f6f8; --bar:#ffffff; --line:#e6e7ec; --text:#1f2328; --muted:#6b7280;
+    --accent:#2f6fdb; --accent-soft:rgba(47,111,219,.10);
+  }
+  @media (prefers-color-scheme: dark){
+    :root{ --bg:#14161a; --bar:#1b1e24; --line:#2a2f37; --text:#e6e8eb; --muted:#9aa1ad;
+           --accent:#6ea0ff; --accent-soft:rgba(110,160,255,.16); }
+  }
+  html,body{height:100%;margin:0}
+  body{
+    font:14px/1.6 -apple-system,BlinkMacSystemFont,"PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+    background:var(--bg);color:var(--text);
+    display:flex;flex-direction:column;
+  }
+  header{
+    flex:0 0 auto;display:flex;align-items:center;gap:18px;
+    height:52px;padding:0 16px;background:var(--bar);
+    border-bottom:1px solid var(--line);
+    position:sticky;top:0;z-index:10;
+  }
+  .brand{font-weight:700;font-size:15px;letter-spacing:.04em;white-space:nowrap}
+  .brand small{font-weight:400;color:var(--muted);margin-left:6px;letter-spacing:0}
+  nav{display:flex;gap:4px;overflow-x:auto;-webkit-overflow-scrolling:touch}
+  nav button{
+    appearance:none;border:0;background:transparent;color:var(--muted);
+    font:inherit;padding:7px 13px;border-radius:8px;cursor:pointer;white-space:nowrap;
+  }
+  nav button:hover{background:var(--accent-soft);color:var(--text)}
+  nav button[aria-selected="true"]{background:var(--accent-soft);color:var(--accent);font-weight:600}
+  nav button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
+  .stage{flex:1 1 auto;position:relative;min-height:0}
+  iframe{position:absolute;inset:0;width:100%;height:100%;border:0;background:#fff;display:block}
+  iframe[hidden]{display:none}
+  @media (max-width:560px){
+    header{gap:10px;padding:0 10px;height:48px}
+    .brand small{display:none}
+    nav button{padding:6px 10px;font-size:13px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">市场<small>资金 · 新闻 · 日历</small></div>
+  <nav role="tablist" aria-label="市场页面内容">
+    <button type="button" role="tab" data-tab="quant" aria-selected="true" aria-controls="f-quant">资金监测</button>
+    <button type="button" role="tab" data-tab="news" aria-selected="false" aria-controls="f-news">官方新闻</button>
+    <button type="button" role="tab" data-tab="macro" aria-selected="false" aria-controls="f-news">宏观日历</button>
+  </nav>
+</header>
+<div class="stage">
+  <iframe id="f-quant" src="quant.html" title="资金监测"></iframe>
+  <iframe id="f-news" title="官方新闻与宏观日历" hidden></iframe>
+</div>
+<script>
+(function(){
+  var TABS = ['quant','news','macro'];
+  var btns = Array.prototype.slice.call(document.querySelectorAll('nav button'));
+  var fq = document.getElementById('f-quant');
+  var fn = document.getElementById('f-news');
+  var newsLoaded = false;
+
+  function trimNewsChrome(){
+    try{
+      var d = fn.contentDocument;
+      if(!d || !d.head) return;
+      if(d.getElementById('__shell_hide')) return;
+      var s = d.createElement('style');
+      s.id = '__shell_hide';
+      s.textContent = '.topbar,h1,.page-tabs,.macro-page-note{display:none!important}';
+      d.head.appendChild(s);
+    }catch(e){}
+  }
+
+  function loadNews(hash){
+    if(!newsLoaded){ fn.src = 'news/' + hash; newsLoaded = true; return true; }
+    try{
+      if(fn.contentWindow.location.hash !== hash) fn.contentWindow.location.hash = hash;
+    }catch(e){ fn.src = 'news/' + hash; }
+    return true;
+  }
+
+  function show(name, syncHash){
+    if(TABS.indexOf(name) < 0) name = 'quant';
+    btns.forEach(function(b){ b.setAttribute('aria-selected', b.dataset.tab === name ? 'true' : 'false'); });
+    fq.hidden = name !== 'quant';
+    fn.hidden = name === 'quant';
+    if(name === 'quant'){
+      // 默认标签不留哈希：地址栏保持 https://market.alphta.com/
+      if(syncHash) history.replaceState(null, '', location.pathname + location.search);
+    }else{
+      loadNews(name === 'macro' ? '#macro' : '#news');
+      trimNewsChrome();
+      if(syncHash) history.replaceState(null, '', name === 'macro' ? '#macro' : '#news');
+    }
+  }
+
+  btns.forEach(function(b){ b.addEventListener('click', function(){ show(b.dataset.tab, true); }); });
+  window.addEventListener('hashchange', function(){ show((location.hash || '').slice(1), false); });
+  fn.addEventListener('load', trimNewsChrome);
+
+  show((location.hash || '').slice(1), false);
+})();
+</script>
+</body>
+</html>

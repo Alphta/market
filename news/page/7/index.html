@@ -1,0 +1,594 @@
+<!doctype html>
+<html lang="zh-cn"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>新闻聚合与宏观日历</title>
+<script>
+// 与博客/净值页共用配色偏好（Stack 主题存在 localStorage 的 StackColorScheme）
+(function(){
+  var pref = "auto";
+  try { pref = localStorage.getItem("StackColorScheme") || "auto"; } catch(e) {}
+  var dark = pref === "dark" || (pref === "auto" && window.matchMedia("(prefers-color-scheme: dark)").matches);
+  document.documentElement.classList.toggle("dark", dark);
+})();
+</script>
+<style>
+:root{--fg:#1a1a1a;--dim:#8a8a8a;--line:#e6e7ec;--link:#0a5bd4;--bg:#f5f5fa;
+  --card:#fff;--panel:#fff;--on-accent:#fff;--glow:none;
+  --card-shadow:0 1px 2px rgba(0,0,0,.04)}
+html.dark{--fg:#e9edf3;--dim:#8a94a3;--line:rgba(255,255,255,.075);--link:#4ea1ff;--bg:#0f1216;
+  --card:#151a21;--panel:#151a21;--on-accent:#06101d;
+  --card-shadow:0 1px 2px rgba(0,0,0,.4),0 10px 28px -18px rgba(0,0,0,.9),inset 0 1px 0 rgba(255,255,255,.05);
+  --glow:radial-gradient(1100px 480px at 50% -120px,rgba(78,161,255,.16),rgba(78,161,255,.04) 45%,transparent 72%)}
+*{box-sizing:border-box}
+body{font:16px/1.75 -apple-system,BlinkMacSystemFont,"Noto Sans SC","PingFang SC",sans-serif;
+     max-width:52rem;margin:3rem auto;padding:0 1.2rem;color:var(--fg);
+     background-color:var(--bg);background-image:var(--glow);background-repeat:no-repeat}
+body.macro-active{max-width:96rem;margin:1.2rem auto}
+/* 列表与日历收进同一张卡片：比底色浅一档 + 发丝描边 + 顶部内高光 + 投影。
+   这里刻意不叠竖向微渐变：吸顶表头和日历内部控件都是实色块，
+   压在渐变上会比周围深一档，看起来像脏块。 */
+#news-panel,#macro-panel{background:var(--card);
+  border:1px solid var(--line);border-radius:14px;box-shadow:var(--card-shadow);
+  padding:.15rem 1.15rem 1.1rem}
+h1{font-size:1.45rem;margin:0 0 1.6rem}
+.topbar{display:flex;align-items:center;justify-content:space-between;margin-bottom:10px}
+.back{font-family:-apple-system,BlinkMacSystemFont,"PingFang SC","Segoe UI",sans-serif;
+      font-size:13px;color:#6b7280;text-decoration:none}
+html.dark .back{color:#8b95a3}
+.tools{display:flex;gap:.5rem;align-items:center}
+.favview{background:var(--card);border:1px solid var(--line);color:var(--dim);border-radius:8px;
+      height:34px;padding:0 .6rem;font-size:13px;cursor:pointer;
+      transition:color .2s ease,border-color .2s ease}
+.favview:hover{color:var(--link);border-color:var(--link)}
+.favview.on{color:#e8a33d;border-color:#e8a33d}
+.fav{color:var(--dim);background:none;border:none;cursor:pointer;font-size:15px;
+      padding:0;line-height:1;justify-self:center;transition:color .15s ease}
+.fav:hover{color:#e8a33d}
+.fav.on{color:#e8a33d}
+.theme-btn{background:var(--card);border:1px solid var(--line);color:var(--dim);border-radius:8px;
+      width:34px;height:34px;display:inline-flex;align-items:center;justify-content:center;
+      cursor:pointer;transition:color .2s ease,border-color .2s ease}
+.theme-btn:hover{color:var(--link);border-color:var(--link)}
+.theme-btn svg{display:block}
+ul{list-style:none;padding:0;margin:0}
+.hd,li{display:grid;grid-template-columns:5.6rem minmax(0,1fr) 7rem 1.6rem;
+       column-gap:.85rem;align-items:center}
+.hd{padding:.5rem .2rem;border-bottom:2px solid var(--line);
+    font-size:.82rem;color:var(--dim);position:sticky;top:0;background:var(--card);z-index:1}
+.hd [data-sort]{cursor:pointer;user-select:none;white-space:nowrap}
+.hd [data-sort]:hover{color:var(--fg)}
+.hd [data-sort].active{color:var(--fg);font-weight:600}
+.hd .arrow{font-size:.7em}
+.hd .c-title,.hd .c-src{text-align:center}
+li{padding:.55rem .2rem;border-bottom:1px solid var(--line)}
+li time{color:var(--dim);font-size:.82rem;font-variant-numeric:tabular-nums;white-space:nowrap}
+li .s{color:var(--dim);font-size:.78rem;text-align:center;white-space:nowrap;justify-self:center}
+a.t{color:var(--link);text-decoration:none;display:block;line-height:1.42;
+    text-indent:0;overflow-wrap:anywhere;text-wrap:wrap;
+    transition:color .18s ease,opacity .18s ease}
+a.t:hover{text-decoration:underline}
+a.t.read{color:var(--dim);opacity:.62}
+.pager{display:flex;flex-wrap:wrap;gap:.4rem;align-items:center;
+       margin:1.8rem 0 1.4rem;font-size:.88rem}
+.pager a,.pager span{border:1px solid var(--line);border-radius:.4rem;
+       padding:.28rem .6rem;text-decoration:none;color:var(--link);
+       min-width:2.1rem;text-align:center}
+.pager a:hover{border-color:var(--link);background:rgba(10,91,212,.06)}
+.pager .cur{background:var(--link);border-color:var(--link);color:var(--on-accent);font-weight:600}
+.pager .off{color:var(--dim);border-color:var(--line);pointer-events:none;opacity:.5}
+.pager .gap{border:0;color:var(--dim);min-width:1rem}
+.foot{border-top:1px solid var(--line);padding-top:.9rem;margin:1.4rem 0 0;
+      color:var(--dim);font-size:.85rem;line-height:1.95}
+.foot p{margin:.15rem 0}
+.foot b{color:var(--fg);font-weight:600}
+.foot button{font:inherit;color:var(--link);background:none;
+      border:1px solid var(--line);border-radius:.35rem;
+      padding:.12rem .5rem;margin-left:.4rem;cursor:pointer}
+.foot button:hover{border-color:var(--link)}
+.foot .hint{opacity:.75;font-size:.8rem}
+[hidden]{display:none!important}
+.page-tabs{display:inline-flex;gap:3px;padding:3px;margin:0 0 1.4rem;
+       border:1px solid var(--line);border-radius:9px;background:var(--bg)}
+.page-tab{appearance:none;border:0;border-radius:6px;background:transparent;color:var(--dim);
+       padding:.35rem .9rem;font-family:inherit;font-size:13px;font-weight:600;cursor:pointer;
+       transition:background .15s ease,color .15s ease}
+.page-tab:hover{color:var(--fg)}
+.page-tab.is-active{background:var(--link);color:var(--on-accent)}
+.page-tab:focus-visible{outline:2px solid var(--link);outline-offset:2px}
+.macro-page-note{color:var(--dim);font-size:.85rem;line-height:1.8;margin:0 0 1rem}
+/* 宏观日历：卡片四边留白对齐，日历本体不再额外缩进，宽度放到 96rem */
+body.macro-active #macro-panel{padding:1.3rem 1.3rem 1.1rem}
+body.macro-active .macro-page-note{margin:0 0 1.1rem}
+body.macro-active .macro-cal__calendar{padding:0}
+body.macro-active .macro-cal__scroll{padding-bottom:0}
+.macro-page-note--disclaimer{margin:1.2rem 0 .2rem;padding-top:.9rem;border-top:1px solid var(--line)}
+/* 深色：顶部光晕之上再放实色块会露出边，标签条改半透明 */
+html.dark .page-tabs{background:rgba(255,255,255,.03)}
+li:hover{background:color-mix(in srgb,var(--fg) 3%,transparent)}
+html.dark ::selection{background:rgba(78,161,255,.3)}
+@media (max-width:560px){
+  .hd,li{grid-template-columns:5.2rem minmax(0,1fr) 1.6rem}
+  .hd .c-src,li .s{display:none}
+}
+</style>
+<link rel="stylesheet" href="/news/macro/macro-calendar.css?v=5ede9db49138">
+</head><body>
+<div class="topbar"><a class="back" href="/">← 返回首页</a><span class="tools"><button class="favview" id="favview" type="button" title="只看收藏">★ 收藏 <span id="favn">0</span></button><button class="theme-btn" id="theme-btn" aria-label="切换明暗"></button></span></div>
+<h1>新闻与宏观日历</h1>
+<div class="page-tabs" role="tablist" aria-label="新闻页面内容">
+  <button class="page-tab is-active" id="news-tab" type="button" role="tab" data-page-tab="news"
+          aria-controls="news-panel" aria-selected="true" tabindex="0">新闻聚合</button>
+  <button class="page-tab" id="macro-tab" type="button" role="tab" data-page-tab="macro"
+          aria-controls="macro-panel" aria-selected="false" tabindex="-1">宏观日历</button>
+</div>
+
+<section id="news-panel" role="tabpanel" aria-labelledby="news-tab">
+<div class="hd">
+  <span data-sort="date" class="active">日期<span class="arrow"></span></span>
+  <span class="c-title">主题</span>
+  <span data-sort="src" class="c-src">发文机关<span class="arrow"></span></span>
+</div>
+<ul id="list">
+<li data-date="2026-04-24 00:00" data-src="外汇局"><time datetime="2026-04-24" title="2026-04-24">2026-04-24</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0424/27388.html" data-k="https://www.safe.gov.cn/safe/2026/0424/27388.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">中国人民银行 工业和信息化部 市场监管总局 金融监管总局 中国证监会 国家知识产权局 国家网信办 国家外汇局有关负责人就《金融产品网络营销管理办法》答记者问</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0424/27388.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-04-15 00:00" data-src="外汇局"><time datetime="2026-04-15" title="2026-04-15">2026-04-15</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0415/27358.html" data-k="https://www.safe.gov.cn/safe/2026/0415/27358.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">中国人民银行、国家外汇管理局有关部门负责人就《关于调整银行业金融机构境外贷款业务有关事宜的通知》答记者问</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0415/27358.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-04-10 00:00" data-src="会计司"><time datetime="2026-04-10" title="2026-04-10">2026-04-10</time><a class="t" href="https://kjs.mof.gov.cn/zhengcefabu/202604/t20260409_3987210.htm" data-k="https://kjs.mof.gov.cn/zhengcefabu/202604/t20260409_3987210.htm" data-src="会计司" data-ch="政策发布" target="_blank" rel="noopener">全国会计专业技术资格考试领导小组办公室发布2026年度中级会计专业技术资格考试大纲</a><span class="s" title="会计司·政策发布">会计司</span><button class="fav" data-fav="https://kjs.mof.gov.cn/zhengcefabu/202604/t20260409_3987210.htm" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-04-09 00:00" data-src="发改委"><time datetime="2026-04-09" title="2026-04-09">2026-04-09</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202604/t20260409_1404573.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202604/t20260409_1404573.html" data-src="发改委" data-ch="公告" target="_blank" rel="noopener">关于发布《无人仓通用技术要求》等14项推荐性物流行业标准的公告 2026年第3号</a><span class="s" title="发改委·公告">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202604/t20260409_1404573.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-04-09 00:00" data-src="发改委"><time datetime="2026-04-09" title="2026-04-09">2026-04-09</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202604/t20260409_1404577.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202604/t20260409_1404577.html" data-src="发改委" data-ch="发展改革委令" target="_blank" rel="noopener">《电力重大事故隐患判定标准及治理监督管理规定》 2026年第41号令</a><span class="s" title="发改委·发展改革委令">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202604/t20260409_1404577.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-03-20 00:00" data-src="外汇局"><time datetime="2026-03-20" title="2026-03-20">2026-03-20</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0320/27268.html" data-k="https://www.safe.gov.cn/safe/2026/0320/27268.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">中国人民银行、国家外汇管理局有关部门负责人就《关于印发〈境内企业境外放款管理办法〉的通知》答记者问</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0320/27268.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-03-20 00:00" data-src="外汇局"><time datetime="2026-03-20" title="2026-03-20">2026-03-20</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0320/27267.html" data-k="https://www.safe.gov.cn/safe/2026/0320/27267.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">中国人民银行 国家外汇管理局发布《境内企业境外放款管理办法》</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0320/27267.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-03-20 00:00" data-src="外汇局"><time datetime="2026-03-20" title="2026-03-20">2026-03-20</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0320/27264.html" data-k="https://www.safe.gov.cn/safe/2026/0320/27264.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">金融法草案向社会公开征求意见</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0320/27264.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-03-16 00:00" data-src="发改委"><time datetime="2026-03-16" title="2026-03-16">2026-03-16</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202603/t20260316_1404162.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202603/t20260316_1404162.html" data-src="发改委" data-ch="公告" target="_blank" rel="noopener">关于2026年棉花关税配额外优惠关税税率加工贸易进口配额申领有关事项的公告 2026年第2号</a><span class="s" title="发改委·公告">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/gg/202603/t20260316_1404162.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-30 00:00" data-src="外汇局"><time datetime="2026-01-30" title="2026-01-30">2026-01-30</time><a class="t" href="https://www.safe.gov.cn/safe/2026/0130/27088.html" data-k="https://www.safe.gov.cn/safe/2026/0130/27088.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">国家外汇管理局更新发布《现行有效外汇管理主要法规目录（截至2025年12月31日）》</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2026/0130/27088.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-29 00:00" data-src="人民银行"><time datetime="2026-01-29" title="2026-01-29">2026-01-29</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012916432593034/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012916432593034/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行令〔2026〕第3号（中国人民银行行政复议办法）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012916432593034/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-27 00:00" data-src="会计司"><time datetime="2026-01-27" title="2026-01-27">2026-01-27</time><a class="t" href="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260127_3982643.htm" data-k="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260127_3982643.htm" data-src="会计司" data-ch="政策发布" target="_blank" rel="noopener">关于印发《可持续信息鉴证业务准则 第6101号——基本准则（试行）》的通知</a><span class="s" title="会计司·政策发布">会计司</span><button class="fav" data-fav="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260127_3982643.htm" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-26 00:00" data-src="人民银行"><time datetime="2026-01-26" title="2026-01-26">2026-01-26</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012314163359926/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012314163359926/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行令〔2026〕第2号（中国人民银行残缺污损人民币兑换办法）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012314163359926/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-23 00:00" data-src="发改委"><time datetime="2026-01-23" title="2026-01-23">2026-01-23</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403428.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403428.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《中央预算内投资计划管理办法》的通知(发改投资规〔2025〕1728号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403428.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-23 00:00" data-src="发改委"><time datetime="2026-01-23" title="2026-01-23">2026-01-23</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403416.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403416.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《国家产业技术工程化中心管理办法》的通知(发改高技规〔2025〕1747号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403416.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-23 00:00" data-src="发改委"><time datetime="2026-01-23" title="2026-01-23">2026-01-23</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403415.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403415.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《国家新兴产业创新中心管理办法》的通知(发改高技规〔2025〕1748号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403415.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-16 00:00" data-src="人民银行"><time datetime="2026-01-16" title="2026-01-16">2026-01-16</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026011615560240337/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026011615560240337/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行 外交部 公安部 国家安全部 司法部 财政部 住房城乡建设部 市场监管总局令〔2026〕第1号（反洗钱特别预防措施管理办法）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/2026011615560240337/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-13 00:00" data-src="会计司"><time datetime="2026-01-13" title="2026-01-13">2026-01-13</time><a class="t" href="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260112_3981685.htm" data-k="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260112_3981685.htm" data-src="会计司" data-ch="政策发布" target="_blank" rel="noopener">关于印发《〈社会保险基金会计制度〉补充规定》的通知</a><span class="s" title="会计司·政策发布">会计司</span><button class="fav" data-fav="https://kjs.mof.gov.cn/zhengcefabu/202601/t20260112_3981685.htm" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-12 00:00" data-src="发改委"><time datetime="2026-01-12" title="2026-01-12">2026-01-12</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403195.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403195.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《政府投资基金投向评价管理办法(试行)》的通知(发改财金规〔2025〕1753号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403195.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2026-01-12 00:00" data-src="发改委"><time datetime="2026-01-12" title="2026-01-12">2026-01-12</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403192.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403192.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《关于加强政府投资基金布局规划和投向指导的工作办法(试行)》的通知(发改财金规〔2025〕1752号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403192.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-31 00:00" data-src="发改委"><time datetime="2025-12-31" title="2025-12-31">2025-12-31</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251231_1402935.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251231_1402935.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《中华人民共和国实行水效标识的产品目录(2025年版)》及相关实施规则的通知(发改环资规〔2025〕1662号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251231_1402935.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-26 00:00" data-src="人民银行"><time datetime="2025-12-26" title="2025-12-26">2025-12-26</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025122610045251946/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025122610045251946/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行令〔2025〕第13号（银行间外汇市场管理规定）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025122610045251946/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-26 00:00" data-src="发改委"><time datetime="2025-12-26" title="2025-12-26">2025-12-26</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251226_1402666.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251226_1402666.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《电力中长期市场基本规则》的通知(发改能源规〔2025〕1656号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251226_1402666.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-26 00:00" data-src="外汇局"><time datetime="2025-12-26" title="2025-12-26">2025-12-26</time><a class="t" href="https://www.safe.gov.cn/safe/2025/1226/26966.html" data-k="https://www.safe.gov.cn/safe/2025/1226/26966.html" data-src="外汇局" data-ch="政策法规解读" target="_blank" rel="noopener">中国人民银行 国家外汇管理局发布《关于境内企业境外上市资金管理有关问题的通知》</a><span class="s" title="外汇局·政策法规解读">外汇局</span><button class="fav" data-fav="https://www.safe.gov.cn/safe/2025/1226/26966.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-25 00:00" data-src="会计司"><time datetime="2025-12-25" title="2025-12-25">2025-12-25</time><a class="t" href="https://kjs.mof.gov.cn/zhengcefabu/202512/t20251225_3980202.htm" data-k="https://kjs.mof.gov.cn/zhengcefabu/202512/t20251225_3980202.htm" data-src="会计司" data-ch="政策发布" target="_blank" rel="noopener">关于印发《企业可持续披露准则第1号——气候（试行）》的通知</a><span class="s" title="会计司·政策发布">会计司</span><button class="fav" data-fav="https://kjs.mof.gov.cn/zhengcefabu/202512/t20251225_3980202.htm" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-20 00:00" data-src="发改委"><time datetime="2025-12-20" title="2025-12-20">2025-12-20</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251217_1402474.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251217_1402474.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发《互联网平台价格行为规则》的通知(发改价格规〔2025〕1607号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251217_1402474.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-19 00:00" data-src="人民银行"><time datetime="2025-12-19" title="2025-12-19">2025-12-19</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025121919412749702/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025121919412749702/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行令〔2025〕第12号（金融机构客户受益所有人识别管理办法）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/2025121919412749702/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-12-16 00:00" data-src="发改委"><time datetime="2025-12-16" title="2025-12-16">2025-12-16</time><a class="t" href="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251216_1402418.html" data-k="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251216_1402418.html" data-src="发改委" data-ch="规范性文件" target="_blank" rel="noopener">关于印发铁路专项中央预算内投资管理办法的通知(发改基础规〔2025〕1516号)</a><span class="s" title="发改委·规范性文件">发改委</span><button class="fav" data-fav="https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251216_1402418.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-11-28 00:00" data-src="人民银行"><time datetime="2025-11-28" title="2025-11-28">2025-11-28</time><a class="t" href="https://www.pbc.gov.cn/tiaofasi/144941/144957/5916164/index.html" data-k="https://www.pbc.gov.cn/tiaofasi/144941/144957/5916164/index.html" data-src="人民银行" data-ch="部门规章" target="_blank" rel="noopener">中国人民银行 国家金融监督管理总局 中国证券监督管理委员会令〔2025〕第11号（金融机构客户尽职调查和客户身份资料及交易记录保存管理办法）</a><span class="s" title="人民银行·部门规章">人民银行</span><button class="fav" data-fav="https://www.pbc.gov.cn/tiaofasi/144941/144957/5916164/index.html" title="收藏/取消收藏" type="button">☆</button></li>
+<li data-date="2025-10-31 00:00" data-src="税务总局"><time datetime="2025-10-31" title="2025-10-31">2025-10-31</time><a class="t" href="http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5244688/content.html" data-k="http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5244688/content.html" data-src="税务总局" data-ch="意见征集" target="_blank" rel="noopener">《国家税务总局关于土地增值税若干征管口径的公告（征求意见稿）》公开征求意见</a><span class="s" title="税务总局·意见征集">税务总局</span><button class="fav" data-fav="http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5244688/content.html" title="收藏/取消收藏" type="button">☆</button></li>
+</ul>
+<nav class="pager"><a href="/news/page/6/">‹ 上一页</a><a href="/news/">1</a><span class="gap">…</span><a href="/news/page/5/">5</a><a href="/news/page/6/">6</a><span class="cur">7</span><a href="/news/page/8/">8</a><a href="/news/page/8/">下一页 ›</a></nav>
+
+<footer class="foot">
+  <p>官方公告、新闻聚合 · 共 223 条 · 第 7/8 页 · 更新于 2026-12-12 14:53 (UTC+8) · 最近新增 2026-12-11</p>
+  <p>兴趣学习：<b id="hits">0</b> 次点击 · 覆盖 <b id="kinds">0</b> 项机关/栏目/主题 · 最后记录 <b id="last">—</b>
+     <button id="mode" type="button">按时间</button>
+     <button id="reset" type="button">重置</button></p>
+  <p class="hint">点击记录和 ★ 收藏只存在这台电脑的浏览器里（localStorage / IndexedDB / Cookie 各存一份，清缓存只清掉一层不会丢），不上传任何地方。收藏的条目永久保留，不随后续更新被冲掉。</p>
+</footer>
+</section>
+
+<section id="macro-panel" role="tabpanel" aria-labelledby="macro-tab" hidden>
+  <p class="macro-page-note">全年宏观数据发布与政策会议节奏一览，覆盖中国、美国、欧元区与全球关键节点。点击任意事件可查看通常窗口、频率、推算日期与口径备注。</p>
+  <div data-macro-calendar></div>
+  <p class="macro-page-note macro-page-note--disclaimer"><strong>口径声明：</strong>除标注「官方日程」的央行会议外，日期均为通常发布窗口的推算值，不是官方排期。实际发布日可能因周末、节假日或官方安排调整；央行会议未标注官方日程的年份以官方公告为准。本页不构成投资建议。</p>
+</section>
+
+<script>
+/* 新闻聚合 / 宏观日历：外层标签保留现有新闻页全部功能，支持 #macro 直达。 */
+(function(){
+  var tabs = Array.prototype.slice.call(document.querySelectorAll('[data-page-tab]'));
+  var fav = document.getElementById('favview');
+  function activate(name, updateHash){
+    if (name !== 'macro') name = 'news';
+    tabs.forEach(function(tab){
+      var on = tab.getAttribute('data-page-tab') === name;
+      tab.classList.toggle('is-active', on);
+      tab.setAttribute('aria-selected', on ? 'true' : 'false');
+      tab.setAttribute('tabindex', on ? '0' : '-1');
+      document.getElementById(tab.getAttribute('aria-controls')).hidden = !on;
+    });
+    if (fav) fav.hidden = name !== 'news';
+    document.body.classList.toggle('macro-active', name === 'macro');
+    if (updateHash) {
+      try { history.replaceState(null, '', name === 'macro' ? '#macro' : '#news'); } catch(e) {}
+    }
+  }
+  tabs.forEach(function(tab, index){
+    tab.addEventListener('click', function(){ activate(tab.getAttribute('data-page-tab'), true); });
+    tab.addEventListener('keydown', function(e){
+      if (['ArrowLeft','ArrowRight','Home','End'].indexOf(e.key) === -1) return;
+      e.preventDefault();
+      var next = e.key === 'Home' ? 0 : e.key === 'End' ? tabs.length - 1 :
+        (index + (e.key === 'ArrowRight' ? 1 : -1) + tabs.length) % tabs.length;
+      tabs[next].focus();
+      activate(tabs[next].getAttribute('data-page-tab'), true);
+    });
+  });
+  activate(location.hash === '#macro' ? 'macro' : 'news', false);
+  window.addEventListener('hashchange', function(){
+    activate(location.hash === '#macro' ? 'macro' : 'news', false);
+  });
+})();
+</script>
+<script defer src="/news/macro/macro-events.js?v=5ede9db49138"></script>
+<script defer src="/news/macro/macro-calendar.js?v=5ede9db49138"></script>
+<script defer src="/news/macro/macro-actuals.js?v=5ede9db49138"></script>
+<script>window.NF={page:7,per:30,pages:8,data:[{"d":"2026-12-11","t":"关于发布国债期货合约可交割国债的通知","u":"http://www.cffex.com.cn/cn/jystz/20261211/48922.html","s":"中金所","c":"通知"},{"d":"2026-12-11","t":"锻造高素质人才队伍 夯实注册会计师行业高质量发展根基——新注册会计师法系列解读之十","u":"https://kjs.mof.gov.cn/zhengcejiedu/202612/t20261210_4006252.htm","s":"会计司","c":"政策解读"},{"d":"2026-12-11","t":"财政部等三部门明确平潭综合实验区货物进出口税收政策","u":"https://gss.mof.gov.cn/gzdt/zhengcefabu/202612/t20261211_4006372.htm","s":"财政部","c":"政策发布"},{"d":"2026-12-11","t":"财政部等三部门发布平潭综合实验区货物进出口税收政策的通知","u":"https://gss.mof.gov.cn/gzdt/zhengcejiedu/202612/t20261211_4006375.htm","s":"财政部","c":"政策解读"},{"d":"2026-12-11","t":"国债期货新合约上市通知","u":"http://www.cffex.com.cn/cn/jystz/20261211/48920.html","s":"中金所","c":"通知"},{"d":"2026-12-10","t":"关于上海票据交易所系统维护升级的通知","u":"http://www.shcpe.com.cn/content/shcpe/news/announce.html?articleType=news-announce&articleId=WZ202612102130960097818439680","s":"票交所","c":"通知公告"},{"d":"2026-12-09","t":"关于征集2027年度基金从业人员后续培训建议的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202612/t20261209_28269.html","s":"中基协","c":""},{"d":"2026-12-09","t":"关于修订印发《售电公司管理办法》的通知(发改能源规〔2026〕1741号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202612/t20261208_1410482.html","s":"发改委","c":"规范性文件"},{"d":"2026-12-09","t":"国家发展改革委、国家能源局、市场监管总局联合印发《售电公司管理办法》","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202612/t20261209_1410498.html","s":"发改委","c":"解读"},{"d":"2026-12-07","t":"关于启用“中金所杯”全国大学生金融知识大赛组委会印章的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202612/t20261207_28265.html","s":"中基协","c":""},{"d":"2026-12-04","t":"《电网公平开放监管办法》 2026年第52号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202612/t20261204_1409265.html","s":"发改委","c":"发展改革委令"},{"d":"2026-12-02","t":"关于举办北交所创新型中小企业发展公司债券业务培训的通知","u":"https://www.bse.cn/important_news/200029996.html","s":"北交所","c":""},{"d":"2026-12-01","t":"关于印发《虚拟电厂参与电力市场交易工作指引》的通知(发改办能源〔2026〕814号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202612/t20261201_1409184.html","s":"发改委","c":"通知"},{"d":"2026-12-01","t":"国家税务总局关于发布《增值税及附加税费申报表》及有关征管事项的公告","u":"http://www.chinatax.gov.cn/zcfgk/c100012/c5254020/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-12-01","t":"关于《国家税务总局关于发布〈增值税及附加税费申报表〉及有关征管事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5254023/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-11-27","t":"中国人民银行令〔2026〕第5号（人民币存贷款利率管理规定）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2026112716494015022/index.html","s":"人民银行","c":"部门规章"},{"d":"2026-11-27","t":"中国人民银行公告〔2026〕第30号","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026112716325422180/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-11-27","t":"北交所发布2025-2026年度信息披露评价结果","u":"https://www.bse.cn/important_news/200029980.html","s":"北交所","c":""},{"d":"2026-11-20","t":"关于2026年10月采取自律监管措施情况的公告","u":"http://www.cffex.com.cn/cn/jysgg/20261120/48845.html","s":"中金所","c":"公告"},{"d":"2026-11-13","t":"国家金融监督管理总局办公厅关于加强财产保险公司费用分摊管理工作的通知","u":"https://www.nfra.gov.cn/cn/view/pages/ItemDetail.html?docId=1279049&itemId=915&generaltype=0","s":"金监总局","c":"政策发布"},{"d":"2026-11-11","t":"关于印发《会计改革与发展 “十五五”规划》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202611/t20261105_4004148.htm","s":"会计司","c":"政策发布"},{"d":"2026-11-10","t":"关于《中华人民共和国水法（修订草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261110_458692.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-06","t":"关于加强债务融资工具账款信息披露有关事项的通知","u":"https://www.nafmii.org.cn/ggtz/tz/202611/t20261106_326908.html","s":"交易商协会","c":""},{"d":"2026-11-03","t":"《国家税务总局关于修改〈电力产品增值税征收管理办法〉的决定（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5253288/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-10-30","t":"【第13号公告】《〈上市公司可持续发展报告电子化规范〉等3项行业标准》","u":"https://www.csrc.gov.cn/csrc/c101954/c7667691/content.shtml","s":"证监会","c":"证监会公告"},{"d":"2026-10-19","t":"“空转走单”只是走账？ 专家解读：无商业实质的“开票经济”属于虚假交易，法律红线不可碰！","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5253040/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-19","t":"【第12号公告】《违规转让证券案件行政处罚实施规则》","u":"https://www.csrc.gov.cn/csrc/c101954/c7665433/content.shtml","s":"证监会","c":"证监会公告"},{"d":"2026-10-16","t":"关于2027年粮食、棉花进口关税配额申请和安排细则的公告 2026年第5号公告","u":"https://www.ndrc.gov.cn/xxgk/zcfb/gg/202610/t20261015_1408175.html","s":"发改委","c":"公告"},{"d":"2026-09-29","t":"最高检行政检察厅、国家外汇管理局管理检查司负责人 就理解适用《外汇领域行刑反向衔接工作指引》答记者问","u":"https://www.safe.gov.cn/safe/2026/0929/27937.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-08-28","t":"关于印发《会计师事务所职业责任保险实施办法》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202608/t20260827_3996207.htm","s":"会计司","c":"政策发布"},{"d":"2026-12-11","t":"稳步推进国家统一的可持续披露准则体系建设 助力经济社会发展全面绿色转型 ——《会计改革与发展“十五五”规划》系列解读之四","u":"https://kjs.mof.gov.cn/zhengcejiedu/202612/t20261210_4006280.htm","s":"会计司","c":"政策解读"},{"d":"2026-12-11","t":"稳步推进国家统一的可持续披露准则体系建设 助力经济社会发展全面绿色转型 ——《会计改革与发展“十五五”规划》系列解读之四","u":"http://kjs.mof.gov.cn/zhengcejiedu/202612/t20261210_4006280.htm","s":"财政部","c":"政策解读"},{"d":"2026-12-07","t":"健全政府及非营利组织会计准则制度 服务财政科学管理和高质量发展 ——《会计改革与发展“十五五”规划》系列解读之三","u":"https://kjs.mof.gov.cn/zhengcejiedu/202612/t20261203_4005825.htm","s":"会计司","c":"政策解读"},{"d":"2026-12-07","t":"财政部有关负责人就修订出台《全国社会保障基金境内投资管理办法》答记者问","u":"https://tfs.mof.gov.cn/zhengcejiedu/202612/t20261207_4006053.htm","s":"财政部","c":"政策解读"},{"d":"2026-12-04","t":"国家能源局有关负责同志就《电网公平开放监管办法》答记者问","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202612/t20261204_1410407.html","s":"发改委","c":"解读"},{"d":"2026-12-04","t":"《能源行业行政处罚案件违法所得认定办法》 2026年第51号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202612/t20261204_1409264.html","s":"发改委","c":"发展改革委令"},{"d":"2026-12-04","t":"【12·4国家宪法日】推动习近平法治思想深入人心，大力弘扬宪法精神，助力建设更高水平的法治中国、平安中国","u":"https://www.amac.org.cn/xwfb/tzgg/202612/t20261204_28253.html","s":"中基协","c":""},{"d":"2026-12-04","t":"国家能源局有关负责同志就《能源行业行政处罚案件违法所得认定办法》答记者问","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202612/t20261204_1410406.html","s":"发改委","c":"解读"},{"d":"2026-11-27","t":"关于发布2025-2026年度北京证券交易所上市公司信息披露工作评价结果的公告","u":"https://www.bse.cn/important_news/200029976.html","s":"北交所","c":""},{"d":"2026-11-27","t":"关于增加5年期国债期货合约可交割国债的通知","u":"http://www.cffex.com.cn/cn/jystz/20261127/48895.html","s":"中金所","c":"通知"},{"d":"2026-11-26","t":"关于发布对外投资管理办法配套格式文本(2026年版)的通知(发改外资〔2026〕1670号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261126_1409083.html","s":"发改委","c":"通知"},{"d":"2026-11-25","t":"财政部等五部门制定印发 《常态化帮扶资金绩效评价办法》","u":"http://nys.mof.gov.cn/czpjZhengCeFaBu_2_2/202611/t20261124_4005326.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-24","t":"税务行政复议规则","u":"http://www.chinatax.gov.cn/zcfgk/c100011/c5253911/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-11-24","t":"关于《税务行政复议规则》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5253909/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-11-23","t":"关于印发《“一老一小”服务体系建设实施方案》的通知(发改社会〔2026〕1623号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261123_1409024.html","s":"发改委","c":"通知"},{"d":"2026-11-13","t":"《财政部门行使行政处罚裁量权指导规范》修订印发","u":"https://tfs.mof.gov.cn/zhengcefabu/202611/t20261111_4004415.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-06","t":"中华人民共和国南极活动与环境保护法","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261106_458555.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-06","t":"中华人民共和国反跨境腐败法","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261106_458563.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-04","t":"关于银行间债券市场支持先进制造业发展的通知","u":"https://www.nafmii.org.cn/ggtz/tz/202611/t20261104_326895.html","s":"交易商协会","c":""},{"d":"2026-11-02","t":"国家税务总局关于《抵税财物拍卖、变卖办法（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5253240/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-10-23","t":"《能源保供中长期合同管理办法(试行)》 2026年第50号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202610/t20261023_1408364.html","s":"发改委","c":"发展改革委令"},{"d":"2026-10-19","t":"税务部门公布3起纠治“开票经济”涉税问题相关案件 违规引入开票公司、虚构贸易“循环开票”、无实质经营虚开骗补等均被查处","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5253028/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-19","t":"科学精准纠治“开票经济” 夯实高质量发展根基","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5253027/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-16","t":"中国人民银行公告〔2026〕第25号","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026101615242728034/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-09-29","t":"最高检与国家外汇管理局联合印发工作指引 明确外汇领域行刑反向衔接办案规则","u":"https://www.safe.gov.cn/safe/2026/0929/27936.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-09-11","t":"【第11号公告】《关于实施〈期货公司监督管理办法〉有关事项的公告》","u":"https://www.csrc.gov.cn/csrc/c101954/c7658240/content.shtml","s":"证监会","c":"证监会公告"},{"d":"2026-09-11","t":"中国人民银行公告〔2026〕第24号","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026091114591687697/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-08-14","t":"2026年农产品进口关税配额再分配公告 2026年第4号","u":"https://www.ndrc.gov.cn/xxgk/zcfb/gg/202608/t20260814_1407029.html","s":"发改委","c":"公告"},{"d":"2026-08-14","t":"中国人民银行 国家外汇管理局发布《关于跨国公司本外币跨境资金集中运营业务有关事宜的通知》","u":"https://www.safe.gov.cn/safe/2026/0814/27784.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-08-10","t":"中华人民共和国注册会计师法（2026年）","u":"https://kjs.mof.gov.cn/zhengcefabu/202608/t20260810_3995181.htm","s":"会计司","c":"政策发布"},{"d":"2026-12-07","t":"健全政府及非营利组织会计准则制度 服务财政科学管理和高质量发展 ——《会计改革与发展“十五五”规划》系列解读之三","u":"http://kjs.mof.gov.cn/zhengcejiedu/202612/t20261203_4005825.htm","s":"财政部","c":"政策解读"},{"d":"2026-12-04","t":"以标准之治 赋能行业高质量发展迈上新台阶——新注册会计师法系列解读之九","u":"https://kjs.mof.gov.cn/zhengcejiedu/202611/t20261130_4005632.htm","s":"会计司","c":"政策解读"},{"d":"2026-12-04","t":"以标准之治 赋能行业高质量发展迈上新台阶——新注册会计师法系列解读之九","u":"http://kjs.mof.gov.cn/zhengcejiedu/202611/t20261130_4005632.htm","s":"财政部","c":"政策解读"},{"d":"2026-12-01","t":"关于基金从业人员后续培训有关事项的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202612/t20261201_28248.html","s":"中基协","c":""},{"d":"2026-12-01","t":"国家能源局有关负责同志就《虚拟电厂参与电力市场交易工作指引》答记者问","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202612/t20261201_1409188.html","s":"发改委","c":"解读"},{"d":"2026-11-27","t":"加强企业会计准则制度建设实施 提升企业会计信息质量——《会计改革与发展“十五五”规划》解读之二","u":"https://kjs.mof.gov.cn/zhengcejiedu/202611/t20261126_4005500.htm","s":"会计司","c":"政策解读"},{"d":"2026-11-24","t":"关于发布2026年第三季度私募基金管理人会员信用信息报告的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261124_28221.html","s":"中基协","c":""},{"d":"2026-11-23","t":"关于增加10年期国债期货合约可交割国债的通知","u":"http://www.cffex.com.cn/cn/jystz/20261123/48851.html","s":"中金所","c":"通知"},{"d":"2026-11-23","t":"国家发展改革委 民政部 国家卫生健康委 教育部印发《“一老一小”服务体系建设实施方案》","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261123_1409029.html","s":"发改委","c":"解读"},{"d":"2026-11-22","t":"沪深北交易所调整融资保证金比例","u":"https://www.bse.cn/important_news/200029861.html","s":"北交所","c":""},{"d":"2026-11-20","t":"北交所推出创新型中小企业发展公司债券","u":"https://www.bse.cn/important_news/200029859.html","s":"北交所","c":""},{"d":"2026-11-20","t":"关于股指期货和股指期权合约交割的通知","u":"http://www.cffex.com.cn/cn/jystz/20261120/48842.html","s":"中金所","c":"通知"},{"d":"2026-11-19","t":"商务部办公厅等8单位关于推进企业出海服务“高效办成一件事”的通知","u":"http://www.chinatax.gov.cn/zcfgk/c100013/c5254171/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-11-13","t":"关于《国家税务总局关于税务检查证有关事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5253946/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-11-13","t":"关于印发《“十五五”新型储能实施方案》的通知(发改能源〔2026〕1565号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261113_1408810.html","s":"发改委","c":"通知"},{"d":"2026-11-13","t":"国家互联网信息办公室中央编办工业和信息化部公安部交通运输部中国人民银行海关总署国家税务总局国家市场监督管理总局国家外汇管理局国家密码管理局关于印发《分布式数字身份互通互认应用规定》的通知","u":"http://www.chinatax.gov.cn/zcfgk/c100013/c5253965/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-11-11","t":"财政部印发《会计改革与发展“十五五”规划》","u":"http://kjs.mof.gov.cn/zhengcefabu/202611/t20261105_4004148.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-09","t":"国务院关税税则委员会关于调整对原产于美国的进口商品加征关税措施的公告","u":"https://gss.mof.gov.cn/gzdt/zhengcefabu/202611/t20261109_4004260.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-09","t":"关于印发《全国守信激励措施基础清单(2026年版)》的通知(发改财金〔2026〕1593号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261109_1408709.html","s":"发改委","c":"通知"},{"d":"2026-11-06","t":"中华人民共和国水法","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261106_458535.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-04","t":"关于《国家税务总局 中国国家铁路集团有限公司关于进一步优化铁路旅客运输领域全面数字化电子发票有关事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5253362/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-10-30","t":"国家税务总局关于《非居民企业机构、场所企业所得税管理办法（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5253117/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-10-22","t":"《对外投资管理办法》 2026年第49号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202610/t20261022_1408298.html","s":"发改委","c":"发展改革委令"},{"d":"2026-10-12","t":"税务部门曝光5起涉税中介违规帮助他人偷逃税案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252882/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-09-28","t":"《水电站大坝运行安全监督管理规定》 2026第47号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202609/t20260928_1407859.html","s":"发改委","c":"发展改革委令"},{"d":"2026-09-01","t":"国家税务总局关于《税务行政复议规则（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5252106/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-08-28","t":"中国人民银行 国家金融监督管理总局印发《关于改革完善房地产信贷管理 推动加快构建房地产发展新模式的意见》的通知（银发〔2026〕171号）","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026082817013334439/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-08-05","t":"关于印发《企业会计准则第30号——财务报表列报》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202608/t20260805_3994927.htm","s":"会计司","c":"政策发布"},{"d":"2026-08-05","t":"国家外汇管理局更新发布《现行有效外汇管理主要法规目录（截至2026年6月30日）》","u":"https://www.safe.gov.cn/safe/2026/0805/27767.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-07-01","t":"关于印发《管理会计应用指引第804号——财务共享服务》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202606/t20260630_3992536.htm","s":"会计司","c":"政策发布"},{"d":"2026-11-27","t":"加强企业会计准则制度建设实施 提升企业会计信息质量——《会计改革与发展“十五五”规划》解读之二","u":"http://kjs.mof.gov.cn/zhengcejiedu/202611/t20261126_4005500.htm","s":"财政部","c":"政策解读"},{"d":"2026-11-24","t":"关于举办2026年度基金行业金融科技发展奖专项培训的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261124_28220.html","s":"中基协","c":""},{"d":"2026-11-24","t":"优化执业环境 夯实注册会计师行业发展根基——新注册会计师法系列解读之八","u":"https://kjs.mof.gov.cn/zhengcejiedu/202611/t20261118_4004909.htm","s":"会计司","c":"政策解读"},{"d":"2026-11-24","t":"优化执业环境 夯实注册会计师行业发展根基——新注册会计师法系列解读之八","u":"http://kjs.mof.gov.cn/zhengcejiedu/202611/t20261118_4004909.htm","s":"财政部","c":"政策解读"},{"d":"2026-11-23","t":"专家解读文章 | 织牢织密养老育幼服务网 托举“一老一小”民生福祉","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261123_1409034.html","s":"发改委","c":"解读"},{"d":"2026-11-20","t":"股指期货和股指期权新合约上市通知","u":"http://www.cffex.com.cn/cn/jystz/20261120/48840.html","s":"中金所","c":"通知"},{"d":"2026-11-20","t":"建设中国特色、国际领先的会计体系 服务经济社会高质量发展——《会计改革与发展“十五五”规划》解读之一","u":"https://kjs.mof.gov.cn/zhengcejiedu/202611/t20261118_4004927.htm","s":"会计司","c":"政策解读"},{"d":"2026-11-18","t":"关于增加10年期国债期货合约可交割国债的通知","u":"http://www.cffex.com.cn/cn/jystz/20261118/48820.html","s":"中金所","c":"通知"},{"d":"2026-11-13","t":"国家税务总局关于税务检查证有关事项的公告","u":"http://www.chinatax.gov.cn/zcfgk/c100012/c5253943/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-11-13","t":"关于2026年9月-10月远程培训课程上线的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261113_28211.html","s":"中基协","c":""},{"d":"2026-11-11","t":"关于举办护航·保荐机构执业能力提升专题培训（深圳场）的通知","u":"https://www.bse.cn/important_news/200029829.html","s":"北交所","c":""},{"d":"2026-11-10","t":"关于举办领航·2026年第2期北交所上市公司财务总监专项培训的通知","u":"https://www.bse.cn/important_news/200029823.html","s":"北交所","c":""},{"d":"2026-11-10","t":"国家发展改革委有关负责同志就《全国守信激励措施基础清单（2026年版）》答记者问","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261110_1408747.html","s":"发改委","c":"解读"},{"d":"2026-11-06","t":"中华人民共和国检察公益诉讼法","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261106_458538.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-06","t":"《中央自然灾害救灾资金管理办法》修订印发","u":"http://zyhj.mof.gov.cn/zcfb/202611/t20261103_4003960.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-06","t":"关于《中华人民共和国南极活动与环境保护法（草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261105_458492.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-04","t":"关于印发《实施全面节约战略行动方案》的通知(发改环资〔2026〕1424号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261103_1408504.html","s":"发改委","c":"通知"},{"d":"2026-11-04","t":"国家税务总局中国国家铁路集团有限公司关于进一步优化铁路旅客运输领域全面数字化电子发票有关事项的公告","u":"http://www.chinatax.gov.cn/zcfgk/c100012/c5253359/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-11-04","t":"财政部关于实施《政府综合财务报告编制操作指南》的通知","u":"https://gks.mof.gov.cn/guizhangzhidu/202611/t20261104_4004093.htm","s":"财政部","c":"政策发布"},{"d":"2026-10-12","t":"5起涉税中介违规帮助他人偷逃税案件被查处 涉税中介不容异化为偷逃税的推手","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252880/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"涉税中介违规策划协助偷税难逃法律严惩","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252879/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-09-28","t":"关于《国家税务总局关于发布〈全国税务行政处罚裁量基准（2026年版）〉的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5252757/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-09-21","t":"《粮油仓储物流设施保护办法》 2026年第46号","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202609/t20260921_1407733.html","s":"发改委","c":"发展改革委令"},{"d":"2026-09-04","t":"关于《国家税务总局关于境内单位代扣代缴自然人增值税有关申报事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5252179/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-08-28","t":"《中华人民共和国地方附加税法（征求意见稿）》公开征求意见","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5252008/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-08-21","t":"中国人民银行 市场监管总局公告〔2026〕第19号","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026082110332325339/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-08-14","t":"中国人民银行 国家外汇管理局关于跨国公司本外币跨境资金集中运营业务有关事宜的通知（银发〔2026〕163号）","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026081411081241742/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-07-31","t":"国家外汇管理局发布《关于进一步完善国内外汇贷款外汇管理有关事项的通知》","u":"https://www.safe.gov.cn/safe/2026/0731/27744.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-07-15","t":"《国家税务总局关于发布〈税务行政处罚裁量基准（2026年版）〉的公告（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5251121/content.html","s":"税务总局","c":"意见征集"},{"d":"2026-06-17","t":"关于印发《企业会计准则解释第20号》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202606/t20260615_3991686.htm","s":"会计司","c":"政策发布"},{"d":"2026-11-20","t":"建设中国特色、国际领先的会计体系 服务经济社会高质量发展——《会计改革与发展“十五五”规划》解读之一","u":"http://kjs.mof.gov.cn/zhengcejiedu/202611/t20261118_4004927.htm","s":"财政部","c":"政策解读"},{"d":"2026-11-13","t":"关于发布《基金从业资格考试管理细则》的公告","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261113_28204.html","s":"中基协","c":""},{"d":"2026-11-12","t":"财政部国库司有关负责人就实施新的《政府部门财务报告编制操作指南》和《政府综合财务报告编制操作指南》答记者问","u":"https://gks.mof.gov.cn/guizhangzhidu/202611/t20261104_4004088.htm","s":"财政部","c":"政策解读"},{"d":"2026-11-06","t":"关于《中华人民共和国反跨境腐败法（草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261105_458485.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-06","t":"关于《中华人民共和国检察公益诉讼法（草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202611/t20261104_458441.html","s":"全国人大","c":"法律文件"},{"d":"2026-11-06","t":"关于举办公募基金人力资源管理业务培训班的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261106_28199.html","s":"中基协","c":""},{"d":"2026-11-05","t":"关于举办领航·2026年第6期北交所上市公司董事会秘书任职培训的通知","u":"https://www.bse.cn/important_news/200029670.html","s":"北交所","c":""},{"d":"2026-11-04","t":"关于印发《生态产品总值核算规范》的通知(发改环资〔2026〕1487号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261104_1408591.html","s":"发改委","c":"通知"},{"d":"2026-11-04","t":"财政部关于实施《政府部门财务报告编制操作指南》的通知","u":"https://gks.mof.gov.cn/guizhangzhidu/202611/t20261104_4004092.htm","s":"财政部","c":"政策发布"},{"d":"2026-11-04","t":"国家发展改革委等部门联合印发《实施全面节约战略行动方案》","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261103_1408529.html","s":"发改委","c":"解读"},{"d":"2026-11-04","t":"关于印发《招标投标领域公共信用信息目录(2026年版)》的通知(发改法规〔2026〕1528号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202611/t20261104_1408585.html","s":"发改委","c":"通知"},{"d":"2026-11-04","t":"国家发展改革委有关负责同志就《实施全面节约战略行动方案》答记者问","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261103_1408528.html","s":"发改委","c":"解读"},{"d":"2026-11-02","t":"数智赋能信息化监管 提升注册会计师行业监管效率和水平——新注册会计师法系列解读之七","u":"https://kjs.mof.gov.cn/zhengcejiedu/202610/t20261027_4003620.htm","s":"会计司","c":"政策解读"},{"d":"2026-10-30","t":"完善监督制度 提升监督效能——新注册会计师法系列解读之六","u":"https://kjs.mof.gov.cn/zhengcejiedu/202610/t20261028_4003673.htm","s":"会计司","c":"政策解读"},{"d":"2026-10-30","t":"关于加强消费基础设施建设 促进消费投资良性互动的指导意见(发改就业〔2026〕1508号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202610/t20261030_1408459.html","s":"发改委","c":"通知"},{"d":"2026-10-15","t":"《城乡义务教育补助经费管理办法》修订印发","u":"http://jkw.mof.gov.cn/zhengcefabu/202610/t20261014_4002838.htm","s":"财政部","c":"政策发布"},{"d":"2026-10-13","t":"工业和信息化部办公厅国家网信办秘书局税务总局办公厅国家知识产权局办公室关于进一步防范不良中介机构影响优质中小企业培育认定的通知","u":"http://www.chinatax.gov.cn/zcfgk/c100013/c5253125/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-10-12","t":"国家税务总局马鞍山市税务局依法查处涉税中介含山县宏宇会计事务所（普通合伙）及其实际控制人张大宏帮助所代理企业虚列成本造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252878/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"从“代理记账帮手”到“涉税违法推手”——揭秘涉税中介含山县宏宇会计事务所（普通合伙）及其实际控制人张大宏帮助所代理企业虚列成本造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252877/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"国家税务总局工业和信息化部关于发布《免征车辆购置税的设有固定装置的非运输专用作业车辆目录》（第二十三批）的公告","u":"http://www.chinatax.gov.cn/zcfgk/c100012/c5252998/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-10-12","t":"国家税务总局贵州贵安新区税务局依法查处涉税中介贵安新区凯辰企业咨询服务有限公司偷税及帮助所代理企业虚假申报造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252876/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"财政部税务总局关于调整部分产品出口退税政策的公告","u":"http://www.chinatax.gov.cn/zcfgk/c102416/c5252906/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-09-17","t":"《人民防空工程开发利用和维护管理办法》 2026年第48号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202609/t20260917_1407686.html","s":"发改委","c":"发展改革委令"},{"d":"2026-09-07","t":"关于《中华人民共和国耕地保护和质量提升法（草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202609/t20260907_457415.html","s":"全国人大","c":"法律文件"},{"d":"2026-08-10","t":"关于《国家税务总局关于公布失效废止的部分税务规范性文件目录的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5251852/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-08-10","t":"关于《国家税务总局关于〈中华人民共和国政府和挪威王国政府对所得消除双重征税和防止逃避税的协定〉及议定书生效执行的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5251947/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-07-31","t":"《国家发展改革委关于修改、废止一批规章和行政规范性文件的决定》 2026年第45号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202607/t20260731_1406815.html","s":"发改委","c":"发展改革委令"},{"d":"2026-07-31","t":"关于《国家税务总局关于电池消费税征收管理有关事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5251623/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-07-17","t":"《招标投标领域信用管理暂行办法》 2026年第44号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202607/t20260716_1406530.html","s":"发改委","c":"发展改革委令"},{"d":"2026-06-22","t":"中国人民银行 金融监管总局公告〔2026〕第15号","u":"https://www.pbc.gov.cn/tiaofasi/144941/3581332/2026062217004860278/index.html","s":"人民银行","c":"规范性文件"},{"d":"2026-11-09","t":"国务院关税税则委员会发布公告调整对原产于美国的进口商品加征关税措施","u":"https://gss.mof.gov.cn/gzdt/zhengcejiedu/202611/t20261109_4004261.htm","s":"财政部","c":"政策解读"},{"d":"2026-11-04","t":"关于举办2026年公募基金新入职人员暨新任基金经理合规培训的通知","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261104_28196.html","s":"中基协","c":""},{"d":"2026-11-04","t":"专家解读文章之一 | 加快实施全面节约战略行动 助力经济社会发展全面绿色转型","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261103_1408527.html","s":"发改委","c":"解读"},{"d":"2026-11-04","t":"专家解读文章之二 | 深入实施全面节约战略 筑牢高质量发展资源根基","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261103_1408526.html","s":"发改委","c":"解读"},{"d":"2026-11-04","t":"专家解读文章之三 | 扎实推进全面节约战略 为高质量发展提供坚实资源保障","u":"https://www.ndrc.gov.cn/xxgk/jd/jd/202611/t20261103_1408525.html","s":"发改委","c":"解读"},{"d":"2026-11-03","t":"2026年11月基金从业资格考试公告","u":"https://www.amac.org.cn/xwfb/tzgg/202611/t20261103_28194.html","s":"中基协","c":""},{"d":"2026-11-02","t":"数智赋能信息化监管 提升注册会计师行业监管效率和水平——新注册会计师法系列解读之七","u":"http://kjs.mof.gov.cn/zhengcejiedu/202610/t20261027_4003620.htm","s":"财政部","c":"政策解读"},{"d":"2026-10-30","t":"完善监督制度 提升监督效能——新注册会计师法系列解读之六","u":"http://kjs.mof.gov.cn/zhengcejiedu/202610/t20261028_4003673.htm","s":"财政部","c":"政策解读"},{"d":"2026-10-28","t":"关于同意南方区域电力市场转入正式运行的复函(发改办体改〔2026〕715号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202610/t20261028_1408423.html","s":"发改委","c":"通知"},{"d":"2026-10-16","t":"关于进一步完善价格形成机制 推动普惠养老服务提质扩面的指导意见(发改价格〔2026〕1476号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202610/t20261016_1408179.html","s":"发改委","c":"通知"},{"d":"2026-10-12","t":"自身偷税还帮客户造假 终双双受罚——揭秘涉税中介贵安新区凯辰企业咨询服务有限公司偷税及帮助所代理企业虚假申报造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252875/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"国家税务总局柳州市税务局依法查处涉税专业服务人员刘亚玲帮助企业虚开增值税专用发票造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252874/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-10-12","t":"“隐身代理”现形记——揭秘涉税专业服务人员刘亚玲帮助企业虚开增值税专用发票造成少缴税款案件","u":"http://www.chinatax.gov.cn/chinatax/n810219/c102025/c5252873/content.html","s":"税务总局","c":"税案通报"},{"d":"2026-09-30","t":"国家税务总局关于发布出口退税率文库2026C版的通知","u":"http://www.chinatax.gov.cn/zcfgk/c102424/c5252849/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-09-29","t":"财政部 中国人民银行 金融监管总局关于实施居民购房贷款贴息政策的通知","u":"http://jrs.mof.gov.cn/zhengcefabu/phjr/202609/t20260929_3998312.htm","s":"财政部","c":"政策发布"},{"d":"2026-09-29","t":"工业和信息化部国家发展改革委财政部税务总局关于开展2026年度享受增值税加计抵减政策的集成电路企业清单制定工作的通知","u":"http://www.chinatax.gov.cn/zcfgk/c100013/c5252806/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-09-28","t":"强化协会职能作用 创新推动行业高质量发展 ——新注册会计师法系列解读之五","u":"https://kjs.mof.gov.cn/zhengcejiedu/202609/t20260924_3998130.htm","s":"会计司","c":"政策解读"},{"d":"2026-09-28","t":"国家税务总局关于发布《全国税务行政处罚裁量基准（2026年版）》的公告","u":"http://www.chinatax.gov.cn/zcfgk/c100012/c5252754/content.html","s":"税务总局","c":"政策发布"},{"d":"2026-09-21","t":"关于印发浙江高质量发展建设共同富裕示范区经验做法(第三批)的通知(发改办就业〔2026〕610号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/tz/202609/t20260921_1407748.html","s":"发改委","c":"通知"},{"d":"2026-09-14","t":"《紧急采购管理暂行办法》印发","u":"https://gks.mof.gov.cn/guizhangzhidu/202609/t20260911_3997286.htm","s":"财政部","c":"政策发布"},{"d":"2026-09-11","t":"《关于加快农业保险高质量发展的实施方案》印发","u":"http://jrs.mof.gov.cn/zhengcefabu/phjr/202609/t20260911_3997257.htm","s":"财政部","c":"政策发布"},{"d":"2026-09-07","t":"关于《中华人民共和国律师法（修正草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202609/t20260907_457421.html","s":"全国人大","c":"法律文件"},{"d":"2026-09-07","t":"关于《中华人民共和国农业法（修订草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202609/t20260907_457420.html","s":"全国人大","c":"法律文件"},{"d":"2026-09-04","t":"关于《中华人民共和国国防动员法（修订草案）》的说明","u":"http://www.npc.gov.cn/npc/c2/c30834/202609/t20260904_457398.html","s":"全国人大","c":"法律文件"},{"d":"2026-07-24","t":"关于《国家税务总局关于离岸信托个人所得税有关征管事项的公告》的解读","u":"http://fgk.chinatax.gov.cn/zcfgk/c100015/c5251326/content.html","s":"税务总局","c":"政策解读"},{"d":"2026-07-15","t":"《公共资源交易中心招标投标现场管理暂行办法》 2026年第43号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202607/t20260714_1406507.html","s":"发改委","c":"发展改革委令"},{"d":"2026-06-22","t":"《可再生能源消费最低比重目标和可再生能源电力消纳责任权重制度实施办法》 2026年第42号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202606/t20260612_1405837.html","s":"发改委","c":"发展改革委令"},{"d":"2026-05-22","t":"中国人民银行令〔2026〕第4号（中国人民银行关于修改部分规章的决定)","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2026052217462526593/index.html","s":"人民银行","c":"部门规章"},{"d":"2026-05-19","t":"关于印发《核电厂退役准备管理暂行办法》的通知(发改能源规〔2026〕582号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202605/t20260519_1405292.html","s":"发改委","c":"规范性文件"},{"d":"2026-04-30","t":"关于印发《中华人民共和国实行能源效率标识的产品目录(2026年版)》及相关实施规则的通知(发改环资规〔2026〕550号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202604/t20260430_1404998.html","s":"发改委","c":"规范性文件"},{"d":"2026-04-24","t":"中国人民银行 工业和信息化部 市场监管总局 金融监管总局 中国证监会 国家知识产权局 国家网信办 国家外汇局有关负责人就《金融产品网络营销管理办法》答记者问","u":"https://www.safe.gov.cn/safe/2026/0424/27388.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-04-15","t":"中国人民银行、国家外汇管理局有关部门负责人就《关于调整银行业金融机构境外贷款业务有关事宜的通知》答记者问","u":"https://www.safe.gov.cn/safe/2026/0415/27358.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-04-10","t":"全国会计专业技术资格考试领导小组办公室发布2026年度中级会计专业技术资格考试大纲","u":"https://kjs.mof.gov.cn/zhengcefabu/202604/t20260409_3987210.htm","s":"会计司","c":"政策发布"},{"d":"2026-04-09","t":"关于发布《无人仓通用技术要求》等14项推荐性物流行业标准的公告 2026年第3号","u":"https://www.ndrc.gov.cn/xxgk/zcfb/gg/202604/t20260409_1404573.html","s":"发改委","c":"公告"},{"d":"2026-04-09","t":"《电力重大事故隐患判定标准及治理监督管理规定》 2026年第41号令","u":"https://www.ndrc.gov.cn/xxgk/zcfb/fzggwl/202604/t20260409_1404577.html","s":"发改委","c":"发展改革委令"},{"d":"2026-03-20","t":"中国人民银行、国家外汇管理局有关部门负责人就《关于印发〈境内企业境外放款管理办法〉的通知》答记者问","u":"https://www.safe.gov.cn/safe/2026/0320/27268.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-03-20","t":"中国人民银行 国家外汇管理局发布《境内企业境外放款管理办法》","u":"https://www.safe.gov.cn/safe/2026/0320/27267.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-03-20","t":"金融法草案向社会公开征求意见","u":"https://www.safe.gov.cn/safe/2026/0320/27264.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-03-16","t":"关于2026年棉花关税配额外优惠关税税率加工贸易进口配额申领有关事项的公告 2026年第2号","u":"https://www.ndrc.gov.cn/xxgk/zcfb/gg/202603/t20260316_1404162.html","s":"发改委","c":"公告"},{"d":"2026-01-30","t":"国家外汇管理局更新发布《现行有效外汇管理主要法规目录（截至2025年12月31日）》","u":"https://www.safe.gov.cn/safe/2026/0130/27088.html","s":"外汇局","c":"政策法规解读"},{"d":"2026-01-29","t":"中国人民银行令〔2026〕第3号（中国人民银行行政复议办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012916432593034/index.html","s":"人民银行","c":"部门规章"},{"d":"2026-01-27","t":"关于印发《可持续信息鉴证业务准则 第6101号——基本准则（试行）》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202601/t20260127_3982643.htm","s":"会计司","c":"政策发布"},{"d":"2026-01-26","t":"中国人民银行令〔2026〕第2号（中国人民银行残缺污损人民币兑换办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2026012314163359926/index.html","s":"人民银行","c":"部门规章"},{"d":"2026-01-23","t":"关于印发《中央预算内投资计划管理办法》的通知(发改投资规〔2025〕1728号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403428.html","s":"发改委","c":"规范性文件"},{"d":"2026-01-23","t":"关于印发《国家产业技术工程化中心管理办法》的通知(发改高技规〔2025〕1747号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403416.html","s":"发改委","c":"规范性文件"},{"d":"2026-01-23","t":"关于印发《国家新兴产业创新中心管理办法》的通知(发改高技规〔2025〕1748号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260123_1403415.html","s":"发改委","c":"规范性文件"},{"d":"2026-01-16","t":"中国人民银行 外交部 公安部 国家安全部 司法部 财政部 住房城乡建设部 市场监管总局令〔2026〕第1号（反洗钱特别预防措施管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2026011615560240337/index.html","s":"人民银行","c":"部门规章"},{"d":"2026-01-13","t":"关于印发《〈社会保险基金会计制度〉补充规定》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202601/t20260112_3981685.htm","s":"会计司","c":"政策发布"},{"d":"2026-01-12","t":"关于印发《政府投资基金投向评价管理办法(试行)》的通知(发改财金规〔2025〕1753号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403195.html","s":"发改委","c":"规范性文件"},{"d":"2026-01-12","t":"关于印发《关于加强政府投资基金布局规划和投向指导的工作办法(试行)》的通知(发改财金规〔2025〕1752号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202601/t20260112_1403192.html","s":"发改委","c":"规范性文件"},{"d":"2025-12-31","t":"关于印发《中华人民共和国实行水效标识的产品目录(2025年版)》及相关实施规则的通知(发改环资规〔2025〕1662号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251231_1402935.html","s":"发改委","c":"规范性文件"},{"d":"2025-12-26","t":"中国人民银行令〔2025〕第13号（银行间外汇市场管理规定）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2025122610045251946/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-12-26","t":"关于印发《电力中长期市场基本规则》的通知(发改能源规〔2025〕1656号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251226_1402666.html","s":"发改委","c":"规范性文件"},{"d":"2025-12-26","t":"中国人民银行 国家外汇管理局发布《关于境内企业境外上市资金管理有关问题的通知》","u":"https://www.safe.gov.cn/safe/2025/1226/26966.html","s":"外汇局","c":"政策法规解读"},{"d":"2025-12-25","t":"关于印发《企业可持续披露准则第1号——气候（试行）》的通知","u":"https://kjs.mof.gov.cn/zhengcefabu/202512/t20251225_3980202.htm","s":"会计司","c":"政策发布"},{"d":"2025-12-20","t":"关于印发《互联网平台价格行为规则》的通知(发改价格规〔2025〕1607号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251217_1402474.html","s":"发改委","c":"规范性文件"},{"d":"2025-12-19","t":"中国人民银行令〔2025〕第12号（金融机构客户受益所有人识别管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2025121919412749702/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-12-16","t":"关于印发铁路专项中央预算内投资管理办法的通知(发改基础规〔2025〕1516号)","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghxwj/202512/t20251216_1402418.html","s":"发改委","c":"规范性文件"},{"d":"2025-11-28","t":"中国人民银行 国家金融监督管理总局 中国证券监督管理委员会令〔2025〕第11号（金融机构客户尽职调查和客户身份资料及交易记录保存管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/5916164/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-10-31","t":"《国家税务总局关于土地增值税若干征管口径的公告（征求意见稿）》公开征求意见","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5244688/content.html","s":"税务总局","c":"意见征集"},{"d":"2025-10-11","t":"中国人民银行令〔2025〕第10号（中国人民银行关于修改和废止部分规章的决定）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/5863650/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-10-11","t":"中国人民银行令〔2025〕第8号（商业银行、信用社代理支库业务审批管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/5863367/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-10-11","t":"中国人民银行令〔2025〕第9号（国库集中收付代理银行资格认定管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/5863410/index.html","s":"人民银行","c":"部门规章"},{"d":"2025-09-26","t":"国家税务总局关于《税务人员税收业务违法行为处分规定（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5243363/content.html","s":"税务总局","c":"意见征集"},{"d":"2025-09-16","t":"国家税务总局关于《欠税公告办法（征求意见稿）》公开征求意见的通知","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5243174/content.html","s":"税务总局","c":"意见征集"},{"d":"2025-08-11","t":"《中华人民共和国增值税法实施条例（征求意见稿）》公开征求意见","u":"http://www.chinatax.gov.cn/chinatax/n810356/n810961/c5242227/content.html","s":"税务总局","c":"意见征集"},{"d":"2025-08-01","t":"中国人民银行 中国证监会令〔2025〕第7号（金融基础设施监督管理办法）","u":"https://www.pbc.gov.cn/tiaofasi/144941/144957/2025120610050660916/index.html","s":"人民银行","c":"部门规章"},{"d":"2024-12-05","t":"推动东北地区冰雪经济高质量发展助力全面振兴取得新突破实施方案","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghwb/202412/t20241205_1394866.html","s":"发改委","c":"规划文本"},{"d":"2024-08-19","t":"京津冀一流营商环境建设三年行动方案","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghwb/202408/t20240819_1392459.html","s":"发改委","c":"规划文本"},{"d":"2023-12-25","t":"《粤港澳大湾区国际一流营商环境建设三年行动计划》","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghwb/202312/t20231225_1362911.html","s":"发改委","c":"规划文本"},{"d":"2023-12-21","t":"《前海深港现代服务业合作区总体发展规划》","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghwb/202312/t20231221_1362836.html","s":"发改委","c":"规划文本"},{"d":"2023-12-21","t":"《横琴粤澳深度合作区总体发展规划》","u":"https://www.ndrc.gov.cn/xxgk/zcfb/ghwb/202312/t20231221_1362835.html","s":"发改委","c":"规划文本"},{"d":"2023-12-19","t":"非银行支付机构监督管理条例(国务院令 第768号) ","u":"https://www.pbc.gov.cn/tiaofasi/144941/144953/5174993/index.html","s":"人民银行","c":"行政法规"}]};</script>
+<script>
+/* 主题切换：与净值页同一套逻辑，写 StackColorScheme 即同步整站 */
+(function(){
+  var SUN = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4"/></svg>';
+  var MOON = '<svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z"/></svg>';
+  function syncBtn(){
+    var btn = document.getElementById('theme-btn');
+    if (btn) btn.innerHTML = document.documentElement.classList.contains('dark') ? SUN : MOON;
+  }
+  function setTheme(dark, persist){
+    document.documentElement.classList.toggle('dark', dark);
+    if (persist) { try { localStorage.setItem('StackColorScheme', dark ? 'dark' : 'light'); } catch(e) {} }
+    syncBtn();
+  }
+  var btn = document.getElementById('theme-btn');
+  if (btn) btn.addEventListener('click', function(){
+    setTheme(!document.documentElement.classList.contains('dark'), true);
+  });
+  try {
+    window.matchMedia('(prefers-color-scheme: dark)').addEventListener('change', function(e){
+      var pref = 'auto';
+      try { pref = localStorage.getItem('StackColorScheme') || 'auto'; } catch(_) {}
+      if (pref === 'auto') setTheme(e.matches, false);
+    });
+  } catch(e) {}
+  syncBtn();
+})();
+</script>
+<script>
+(function(){
+  var NF = window.NF || {data:[]};
+  var data = NF.data || [], PAGE = NF.page || 1, PER = NF.per || 30;
+  var TOPICS = ['会计准则','会计','税务','税收','处罚','征求意见','债券','票据','期货','期权',
+    '私募','基金','保险','银行','支付','反洗钱','跨境','外汇','退市','上市','信息披露',
+    '公司治理','数据','绿色','普惠','房地产','地方债','评级','信托','理财','托管','清算',
+    '结算','交易规则','适当性','监管','资本','风险'];
+
+  function esc(s){ return String(s == null ? '' : s).replace(/&/g,'&amp;').replace(/</g,'&lt;')
+                     .replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+  function lsGet(k, d){ try{ var v = localStorage.getItem('nf_' + k); return v ? JSON.parse(v) : d; }catch(e){ return d; } }
+  function lsSet(k, v){ try{ localStorage.setItem('nf_' + k, JSON.stringify(v)); }catch(e){} }
+
+  /* ---------- 设备标识 ---------- */
+  var DEV = lsGet('devid', null);
+  if (!DEV) { DEV = 'd' + Math.random().toString(36).slice(2, 9) + Date.now().toString(36).slice(-4); lsSet('devid', DEV); }
+
+  /* ---------- IndexedDB / Cookie 兜底 ---------- */
+  var idb = (function(){
+    var db = null, ready = false, queue = [];
+    try {
+      var req = window.indexedDB && indexedDB.open('nf_store', 1);
+      if (req) {
+        req.onupgradeneeded = function(e){ e.target.result.createObjectStore('kv'); };
+        req.onsuccess = function(e){
+          db = e.target.result; ready = true;
+          for (var i = 0; i < queue.length; i++) queue[i]();
+          queue = [];
+        };
+        req.onerror = function(){ ready = false; };
+      }
+    } catch(e){}
+    function tx(mode){ return db.transaction('kv', mode).objectStore('kv'); }
+    return {
+      get: function(k, cb){
+        function run(){ try{ var r = tx('readonly').get(k);
+          r.onsuccess = function(){ cb(r.result || null); }; r.onerror = function(){ cb(null); };
+        }catch(e){ cb(null); } }
+        if (ready) run(); else queue.push(run);
+      },
+      set: function(k, v){
+        function run(){ try{ tx('readwrite').put(v, k); }catch(e){} }
+        if (ready) run(); else queue.push(run);
+      }
+    };
+  })();
+
+  function cookieGet(){
+    try {
+      var m = document.cookie.match(/(?:^|;\s*)nf_db=([^;]+)/);
+      return m ? JSON.parse(decodeURIComponent(m[1])) : null;
+    } catch(e){ return null; }
+  }
+  function cookieSet(v){
+    try {
+      var s = JSON.stringify(v);
+      if (s.length < 3600) document.cookie = 'nf_db=' + encodeURIComponent(s)
+        + ';path=/;max-age=31536000;SameSite=Lax';
+    } catch(e){}
+  }
+
+  /* ---------- 数据：{v:2, devices:{<id>:{ts,src,ch,topic}}} ---------- */
+  function blankDev(){ return {ts:0, src:{}, ch:{}, topic:{}}; }
+  function normalize(o){
+    if (!o || typeof o !== 'object') return null;
+    if (o.devices) {
+      for (var id in o.devices){
+        var d = o.devices[id] || {};
+        d.src = d.src || {}; d.ch = d.ch || {}; d.topic = d.topic || {}; d.ts = d.ts || 0;
+      }
+      return {v:2, devices:o.devices, fav:o.fav || {}};
+    }
+    if (o.src || o.ch || o.topic) {
+      return {v:2, devices:{legacy:{ts:o.ts || 0, src:o.src || {}, ch:o.ch || {}, topic:o.topic || {}}}};
+    }
+    return null;
+  }
+  function mergeDB(a, b){
+    a = a || {v:2, devices:{}};
+    b = normalize(b);
+    if (!b) return a;
+    for (var id in b.devices){
+      var src = b.devices[id], dst = a.devices[id];
+      if (!dst) { a.devices[id] = src; continue; }
+      dst.ts = Math.max(dst.ts || 0, src.ts || 0);
+      ['src','ch','topic'].forEach(function(kind){
+        var s = src[kind] || {}, t = dst[kind] || (dst[kind] = {});
+        for (var k in s) t[k] = Math.max(t[k] || 0, s[k]);
+      });
+    }
+    var fa = a.fav || (a.fav = {}), fb = b.fav || {};
+    for (var fk in fb) { if (!fa[fk] || (fb[fk].ts || 0) > (fa[fk].ts || 0)) fa[fk] = fb[fk]; }
+    return a;
+  }
+
+  var db = normalize(lsGet('db', null)) || normalize(cookieGet()) || {v:2, devices:{}};
+  if (!db.devices[DEV]) db.devices[DEV] = blankDev();
+  db.fav = db.fav || {};
+  var read = lsGet('read', null) || {};
+  var mode = lsGet('mode', 'time');
+
+  function mine(){ return db.devices[DEV]; }
+  function agg(kind){
+    var out = {}, id, k, d;
+    for (id in db.devices){
+      d = db.devices[id][kind] || {};
+      for (k in d) out[k] = (out[k] || 0) + d[k];
+    }
+    return out;
+  }
+
+  function topicsOf(t){
+    var out = [];
+    for (var i = 0; i < TOPICS.length; i++) if (t.indexOf(TOPICS[i]) >= 0) out.push(TOPICS[i]);
+    return out;
+  }
+  function w(n){ return n > 0 ? Math.log(1 + n) : 0; }
+  function score(it, A){
+    var s = 3 * w(A.src[it.s] || 0) + 2 * w(A.ch[it.s + '|' + it.c] || 0);
+    var tp = topicsOf(it.t);
+    for (var i = 0; i < tp.length; i++) s += 2 * w(A.topic[tp[i]] || 0);
+    var days = (Date.now() - Date.parse(it.d)) / 86400000;
+    if (days >= 0 && days < 60) s += (60 - days) / 60 * 2.5;
+    return s;
+  }
+  function hits(){ var A = agg('src'), n = 0, k; for (k in A) n += A[k]; return n; }
+  function kinds(){
+    return Object.keys(agg('src')).length + Object.keys(agg('ch')).length
+         + Object.keys(agg('topic')).length;
+  }
+
+  /* ---------- 持久化 ---------- */
+  function persist(){
+    lsSet('db', db);
+    cookieSet(db);
+    idb.set('db', db);
+    lsSet('read', read);
+    idb.set('read', read);
+  }
+  function paint(){
+    var h = document.getElementById('hits');
+    if (h) h.textContent = String(hits());
+    var k = document.getElementById('kinds');
+    if (k) k.textContent = String(kinds());
+    var fn = document.getElementById('favn');
+    if (fn) fn.textContent = String(Object.keys(db.fav).length);
+    var l = document.getElementById('last');
+    if (l) l.textContent = mine().ts ? new Date(mine().ts).toLocaleString('zh-CN', {hour12:false}) : '—';
+  }
+
+  /* ---------- 学习 ---------- */
+  function learn(a){
+    var s = a.dataset.src || '', c = a.dataset.ch || '', t = a.textContent || '';
+    var me = mine();
+    if (s) me.src[s] = (me.src[s] || 0) + 1;
+    if (s && c) me.ch[s + '|' + c] = (me.ch[s + '|' + c] || 0) + 1;
+    var tp = topicsOf(t);
+    for (var i = 0; i < tp.length; i++) me.topic[tp[i]] = (me.topic[tp[i]] || 0) + 1;
+    me.ts = Date.now();
+    persist();
+    paint();
+  }
+
+  /* ---------- 收藏 ---------- */
+  var viewFav = false;
+  function toggleFav(btn){
+    var k = btn.dataset.fav;
+    if (db.fav[k]) { delete db.fav[k]; }
+    else {
+      var li = btn.parentNode, a = li.querySelector('a.t'), tm = li.querySelector('time');
+      db.fav[k] = {t: a ? a.textContent : k, u: a ? a.href : '',
+                   d: tm ? tm.getAttribute('datetime') : '',
+                   s: a ? (a.dataset.src || '') : '', c: a ? (a.dataset.ch || '') : '',
+                   ts: Date.now()};
+    }
+    persist();
+    paintStars();
+    paint();
+    if (viewFav) render();
+  }
+  function paintStars(){
+    var bs = document.querySelectorAll('#list .fav');
+    for (var i = 0; i < bs.length; i++){
+      var on = !!db.fav[bs[i].dataset.fav];
+      bs[i].textContent = on ? '★' : '☆';
+      bs[i].classList.toggle('on', on);
+    }
+    var fv = document.getElementById('favview');
+    if (fv) fv.classList.toggle('on', viewFav);
+  }
+  function favItems(){
+    var out = [], k;
+    for (k in db.fav) out.push(db.fav[k]);
+    out.sort(function(a, b){
+      if (a.d !== b.d) return a.d < b.d ? 1 : -1;
+      return (b.ts || 0) - (a.ts || 0);
+    });
+    return out;
+  }
+
+  /* ---------- 渲染 ---------- */
+  function liHTML(it){
+    var k = it.u || it.t;
+    var cls = 't' + (read[k] ? ' read' : '');
+    var tip = it.s + (it.c ? '·' + it.c : '');
+    return '<li data-date="' + it.d + ' 00:00" data-src="' + esc(it.s) + '">'
+         + '<time datetime="' + it.d + '" title="' + it.d + '">' + it.d + '</time>'
+         + '<a class="' + cls + '" href="' + esc(it.u) + '" data-k="' + esc(k) + '"'
+         + ' data-src="' + esc(it.s) + '" data-ch="' + esc(it.c || '') + '"'
+         + ' target="_blank" rel="noopener">' + esc(it.t) + '</a>'
+         + '<span class="s" title="' + esc(tip) + '">' + esc(it.s) + '</span>'
+         + '<button class="fav' + (db.fav[k] ? ' on' : '') + '" data-fav="' + esc(k) + '"'
+         + ' title="收藏/取消收藏" type="button">' + (db.fav[k] ? '★' : '☆') + '</button></li>';
+  }
+
+  function bind(){
+    var stars = document.querySelectorAll('#list .fav');
+    for (var j = 0; j < stars.length; j++) (function(b){
+      b.addEventListener('click', function(ev){ ev.preventDefault(); toggleFav(b); });
+    })(stars[j]);
+    var links = document.querySelectorAll('#list a.t');
+    for (var i = 0; i < links.length; i++) (function(a){
+      var k = a.dataset.k;
+      if (read[k]) a.classList.add('read');
+      a.addEventListener('click', function(ev){
+        if (ev.metaKey || ev.ctrlKey || ev.shiftKey || ev.button === 1) { learn(a); return; }
+        ev.preventDefault();
+        var w2 = window.open(a.href, '_blank');
+        if (w2) { try { w2.opener = null; } catch(e){} window.focus(); } else { location.href = a.href; }
+        a.classList.add('read');
+        read[k] = 1;
+        learn(a);
+      });
+    })(links[i]);
+  }
+
+  function render(){
+    var list = document.getElementById('list');
+    if (!list) return;
+    var pager = document.querySelector('.pager');
+    if (pager) pager.style.display = viewFav ? 'none' : '';
+    var items;
+    if (viewFav) {
+      items = favItems();
+    } else {
+      items = data.slice();
+      if (mode === 'interest') {
+        var A = {src:agg('src'), ch:agg('ch'), topic:agg('topic')};
+        items.sort(function(a, b){
+          var d = score(b, A) - score(a, A);
+          if (d) return d;
+          return a.d < b.d ? 1 : (a.d > b.d ? -1 : 0);
+        });
+      }
+      var from = (PAGE - 1) * PER;
+      items = items.slice(from, from + PER);
+    }
+    list.innerHTML = items.map(liHTML).join('');
+    bind();
+    var btn = document.getElementById('mode');
+    if (btn) btn.textContent = mode === 'interest' ? '按兴趣' : '按时间';
+    paint();
+  }
+
+  /* ---------- 表头排序 ---------- */
+  var sortState = {key:'date', dir:'desc'};
+  function markHead(){
+    var hs = document.querySelectorAll('[data-sort]');
+    for (var i = 0; i < hs.length; i++){
+      var ar = hs[i].querySelector('.arrow');
+      if (ar) ar.textContent = (hs[i].dataset.sort === sortState.key)
+        ? (sortState.dir === 'asc' ? ' \u25b2' : ' \u25bc') : '';
+      hs[i].classList.toggle('active', hs[i].dataset.sort === sortState.key);
+    }
+  }
+  function applySort(key){
+    var list = document.getElementById('list');
+    if (!list) return;
+    if (sortState.key === key) sortState.dir = sortState.dir === 'asc' ? 'desc' : 'asc';
+    else { sortState.key = key; sortState.dir = key === 'date' ? 'desc' : 'asc'; }
+    var items = Array.prototype.slice.call(list.children);
+    items.sort(function(a, b){
+      var x = key === 'date' ? a.dataset.date : (a.dataset.src || '');
+      var y = key === 'date' ? b.dataset.date : (b.dataset.src || '');
+      var r = key === 'date' ? (x < y ? -1 : x > y ? 1 : 0) : x.localeCompare(y, 'zh-Hans-CN');
+      return sortState.dir === 'asc' ? r : -r;
+    });
+    for (var i = 0; i < items.length; i++) list.appendChild(items[i]);
+    markHead();
+  }
+  (function(){
+    var hs = document.querySelectorAll('[data-sort]');
+    for (var i = 0; i < hs.length; i++) (function(el){
+      el.addEventListener('click', function(){ applySort(el.dataset.sort); });
+    })(hs[i]);
+    markHead();
+  })();
+
+  /* ---------- 按钮 ---------- */
+  var btnMode = document.getElementById('mode');
+  if (btnMode) btnMode.addEventListener('click', function(){
+    mode = mode === 'interest' ? 'time' : 'interest';
+    lsSet('mode', mode);
+    if (mode === 'time') location.reload(); else render();
+  });
+
+  var btnFav = document.getElementById('favview');
+  if (btnFav) btnFav.addEventListener('click', function(){
+    viewFav = !viewFav;
+    render();
+    paintStars();
+  });
+
+  var btnReset = document.getElementById('reset');
+  if (btnReset) btnReset.addEventListener('click', function(){
+    if (!confirm('清空这台电脑记住的点击记录？')) return;
+    delete db.devices[DEV];
+    db.devices[DEV] = blankDev();
+    read = {};
+    try { localStorage.removeItem('nf_read'); } catch(e){}
+    persist(); location.reload();
+  });
+
+  /* ---------- 启动 ---------- */
+  var booted = false;
+  function boot(){
+    if (booted) return;
+    booted = true;
+    paint();
+    paintStars();
+    if (mode === 'interest') render(); else bind();
+  }
+  idb.get('db', function(v){
+    var n = normalize(v);
+    if (n) mergeDB(db, n);
+    if (!db.devices[DEV]) db.devices[DEV] = blankDev();
+    idb.get('read', function(r){
+      if (r && Object.keys(r).length > Object.keys(read).length) read = r;
+      boot();
+    });
+  });
+  setTimeout(boot, 600);   // IndexedDB 被禁用时也能启动
+})();
+</script>
+</body></html>

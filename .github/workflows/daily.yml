@@ -1,0 +1,64 @@
+name: daily
+
+# 每个交易日收盘后自动取数 → 重建看板 → 单提交强推（仓库永远只有 1 个提交）
+on:
+  schedule:
+    - cron: '35 11 * * 1-5'   # 19:35 北京时间
+    - cron: '35 13 * * 1-5'   # 21:35 北京时间（兜底重试）
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: daily
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      TZ: Asia/Shanghai       # 页面里的「生成于」用北京时间
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: 安装依赖
+        run: pip install -r requirements.txt
+
+      - name: 写入 tushare token
+        run: printf '%s' "${{ secrets.TUSHARE_TOKEN }}" > data/tushare_token.txt
+
+      - name: 取数
+        run: python update_all.py
+
+      - name: 重建看板
+        run: |
+          mkdir -p out
+          python build.py
+
+      - name: 更新资金看板页
+        run: cp dashboard.html quant.html
+
+      - name: 更新新闻与宏观日历
+        continue-on-error: true
+        timeout-minutes: 10
+        run: NEWS_BASE="${{ vars.NEWS_BASE || '/news/' }}" python scripts/build_news_page.py --out-dir news
+
+      - name: 单提交强推
+        run: |
+          git config user.name Alphta
+          git config user.email Alphta@users.noreply.github.com
+          git add -A
+          if git diff --cached --quiet; then
+            echo "没有变化，跳过提交"
+            exit 0
+          fi
+          git commit --amend -m "update: 市场看板与新闻"
+          git push -f origin HEAD:main

@@ -1,0 +1,14 @@
+# 凭据：绝不入库
+data/tushare_token.txt
+data/openvlab_key.txt
+data/openvlab_base.txt
+.env
+
+# 本地产物
+__pycache__/
+*.pyc
+.venv/
+out/
+dashboard.html
+*.log
+*.bak
